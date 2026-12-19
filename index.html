@@ -386,7 +386,8 @@ code.k{background:#f1f5f9; padding:1px 6px; border-radius:6px; font-size:12px; w
 
 const APP_TITLE = 'SIMPAN';
 const APP_LONG  = 'SIMPAN - Sistem Informasi Pengarsipan';
-const APP_VER   = '2.1';
+const APP_VER   = '2.2';
+const CID_BAWAAN = '';   // Client ID tertanam saat build (mis. '1234-abc.apps.googleusercontent.com'); kosong = minta via ?cid=/kolom setup
 const DRIVE_FOLDER = 'SIMPAN - Arsip Desa';
 const DB_FILENAME  = 'SIMPAN-Database.json';
 const SCOPE_DRIVE  = 'https://www.googleapis.com/auth/drive';
@@ -1028,6 +1029,7 @@ document.addEventListener('click', e=>{
 
 function openModal(html, opts){
   opts = opts||{};
+  if(window._camStream && html.indexOf('id="camV"')<0){ try{ window._camStream.getTracks().forEach(function(tr){ tr.stop(); }); }catch(e){} window._camStream=null; }
   $('#modal').innerHTML = html;
   $('#modal').style.maxWidth = opts.wide ? '860px' : '640px';
   $('#mwrap').classList.add('open');
@@ -1036,6 +1038,7 @@ function openModal(html, opts){
   if(opts.onMount) opts.onMount();
 }
 function closeModal(){
+  if(window._camStream){ try{ window._camStream.getTracks().forEach(function(tr){ tr.stop(); }); }catch(e){} window._camStream=null; }
   $('#mwrap').classList.remove('open');
   $('#modal').innerHTML='';
   document.body.style.overflow='';
@@ -1192,6 +1195,20 @@ ACTIONS.gantiAkun = async ()=>{
   S.user=null; renderApp();
 };
 
+/* --- Client ID otomatis: terima ?cid= dari tautan undangan + nilai bawaan tertanam --- */
+(function(){
+  try{
+    var q=new URLSearchParams(location.search), qc=(q.get('cid')||'').trim();
+    if(qc && qc.indexOf('.apps.googleusercontent.com')>0){
+      localStorage.setItem('simpan_cid', qc);
+      q.delete('cid');
+      var s=q.toString();
+      history.replaceState(null,'', location.pathname+(s?'?'+s:'')+location.hash);
+    }
+    if(!localStorage.getItem('simpan_cid') && typeof CID_BAWAAN==='string' && CID_BAWAAN) localStorage.setItem('simpan_cid', CID_BAWAAN);
+  }catch(e){}
+})();
+
 /* ---------------- Layar setup (pilih penyimpanan) ---------------- */
 function renderSetup(msg){
   const cidCache = localStorage.getItem('simpan_cid')||'';
@@ -1204,15 +1221,15 @@ function renderSetup(msg){
     (msg?'<div class="alert err">'+ic('alert')+'<span>'+esc(msg)+'</span></div>':'')+
     '<div class="field"><label for="cid" class="req">Google OAuth Client ID</label>'+
       '<input class="inp" id="cid" placeholder="1234-abc.apps.googleusercontent.com" value="'+esc(cidCache)+'" autocomplete="off">'+
-      '<div class="note">Dibuat sekali di Google Cloud Console (gratis). Mesin penyimpanan: Google Drive Anda — tanpa Apps Script.</div></div>'+
+      '<div class="note">'+(cidCache? 'Client ID sudah tertanam pada aplikasi ini — tidak perlu mengisinya, biarkan apa adanya.' : 'Dibuat sekali di Google Cloud Console (gratis). Mesin penyimpanan: Google Drive Anda — tanpa Apps Script.')+'</div></div>'+
     '<button class="btn blk" data-a="doConnect">'+ic('cloud')+'Sambungkan Google Drive</button>'+
-    '<details class="steps"><summary>Langkah membuat Client ID (±5 menit)</summary><ol>'+
+    (cidCache? '' : '<details class="steps"><summary>Langkah membuat Client ID (±5 menit)</summary><ol>'+
       '<li>Buka <b>console.cloud.google.com</b> → buat proyek, mis. <i>SIMPAN Desa</i>.</li>'+
       '<li>Menu <b>APIs &amp; Services → Library</b> → cari <b>Google Drive API</b> → <b>Enable</b>.</li>'+
       '<li>Menu <b>OAuth consent screen</b> → pilih <b>External</b> → isi nama aplikasi <i>SIMPAN</i> dan email Anda → Save. Pada <i>Test users</i> tambahkan alamat Gmail Anda (dan petugas lain).</li>'+
       '<li>Menu <b>Credentials → Create credentials → OAuth client ID</b> → jenis <b>Web application</b>. Pada <i>Authorized JavaScript origins</i> tambahkan alamat tempat SIMPAN di-host (contoh: <code class="k">https://simpandesa.netlify.app</code>) — gunakan tombol + untuk setiap alamat.</li>'+
       '<li>Salin <b>Client ID</b> yang muncul, tempel di kolom di atas.</li>'+
-    '</ol><div class="mini">Detail lengkap dengan gambar ada pada buku panduan (Bab 3).</div></details>'+
+    '</ol><div class="mini">Detail lengkap dengan gambar ada pada buku panduan (Bab 3).</div></details>')+
     '<hr class="sep">'+
     '<button class="btn sec blk" data-a="useDemo">'+ic('db')+'Coba Mode Demo (tanpa internet/Google)</button>'+
     '<div class="auth-foot">Mode demo menyimpan data di perangkat ini saja.<br>'+APP_LONG+' — v'+APP_VER+'</div>'+
@@ -1704,8 +1721,8 @@ ACTIONS.openCamera = async ()=>{
       '<div class="mini" style="margin-top:8px">Pojokkan lembar surat hingga penuh, cukup cahaya, tangan stabil, lalu Jepret. Hasil otomatis dipangkas, dipertegas, dan dikompres.</div></div>'+
       '<div class="mfoot"><button class="btn ghost" data-a="camClose">Tutup</button><button class="btn" id="camShot">'+ic('camera')+'Jepret</button></div>',
       {onMount(){
-        const v=$('#camV'); v.srcObject=stream;
-        ACTIONS.camClose = ()=>{ try{ stream.getTracks().forEach(function(tr){ tr.stop(); }); }catch(e){} closeModal(); };
+        const v=$('#camV'); window._camStream=stream; v.srcObject=stream;
+        ACTIONS.camClose = ()=>{ closeModal(); };
         $('#camShot').addEventListener('click', async ()=>{
           try{
             const c=document.createElement('canvas');
@@ -1715,7 +1732,7 @@ ACTIONS.openCamera = async ()=>{
             stream.getTracks().forEach(function(tr){ tr.stop(); });
             closeModal();
             setFile(new File([blob], 'kamera-'+Date.now()+'.jpg', {type:'image/jpeg'}));
-          }catch(err){ toastErr('Gagal mengambil gambar kamera.'); }
+          }catch(err){ toastErr('Gagal mengambil gambar kamera.'); closeModal(); }
         });
       }});
     return;
